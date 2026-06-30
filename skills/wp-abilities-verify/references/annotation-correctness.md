@@ -93,6 +93,32 @@ appear above. Once you've grepped for candidates, read the callback to
 confirm whether each hit is actually a write and whether it
 contradicts the annotation in context.
 
+## More checks while reading the callback
+
+### A write must set destructive explicitly
+
+A non-readonly (write) ability that leaves `destructive` unset (`null`) is a classification defect, even though it registers fine. WordPress stores `null`, the adapter omits the hint, and the MCP client then applies the spec default `destructiveHint: true` — so an unmarked additive write is silently treated as destructive and an orchestrator suppresses safe auto-use. For any ability with `readonly: false` (or `readonly` unset) whose callback writes, FAIL when `destructive` is `null`/absent. (In `runtime-harness.md` Check 2 this shows as `destructive=NULL` on a writing ability — same FAIL.)
+
+### Annotate per operation, not per backing surface
+
+When one backing surface serves several operations exposed as separate abilities, annotate each ability for what THAT operation does. A read wrapping the same controller as a destructive sibling must still be `readonly: true` / `destructive: false`. Letting the read inherit the sibling's destructive tag makes an orchestrator suppress safe auto-use of a read that can't break anything → FAIL.
+
+### The false-on-no-op trap for idempotent setters
+
+Several core `update_*` functions return `false` for two different reasons: a real failure, and a no-op where the stored value already equals the requested one (`set_post_thumbnail()`, `update_post_meta()` with an unchanged value). An `idempotent: true` setter that treats every `false` as failure reports a spurious error on the second same-args call. Fix: short-circuit before the core call when the stored value already matches. Flag any `idempotent: true` write whose `execute()` returns an error purely on a bare `false` from a core `update_*` without first checking state.
+
+### openWorldHint for internet-reaching abilities
+
+`openWorldHint` is an MCP-only annotation (no core counterpart; the adapter forwards it, non-MCP consumers ignore it). A callback reaching the open internet (`wp_remote_get` / `wp_remote_post` to an external host, a third-party API) should set `openWorldHint: true`; a closed-world local-DB ability, `false`. An internet-reaching callback whose annotations omit `openWorldHint`, or set it `false` → WARN.
+
+### Reimplementation smell — wrap, don't rebuild
+
+While reading each callback, note whether it reimplements core instead of wrapping it: raw `$wpdb` inserts/updates, or hand-rolled validation/permission a core function or REST route already provides, is a drift hazard. Flag a callback that duplicates core behaviour → WARN, naming the core function or route it should have wrapped.
+
+### Untrusted-content return structure
+
+Note whether returned untrusted strings (a comment body, post title, user-supplied field) come back as plain values inside a structured object, not concatenated into free-form prose — the transport JSON-encodes the response, so a string returned as an object field lands inside unambiguous delimiters and can't break out into an instruction context (Willison). Flag a callback that builds a prose string mixing untrusted content with instructions → WARN; flag one that manually `json_encode()`s a single field value → WARN. (openWorldHint / lethal-trifecta gating is a design-review concern — note it, don't FAIL.)
+
 ## Known blind spots
 
 Static reading + grep can't reach every write. A static-mode PASS
