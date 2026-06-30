@@ -72,6 +72,47 @@ If the backing controller talks to a third-party API (Stripe, WPCOM, another Saa
 
 **Let these through rather than re-wrapping.** A re-wrapped `<plugin>_<resource>_not_found` loses the information that would help the agent act. Document the upstream codes you've observed in the ability's `description` or PR notes so reviewers know they're expected.
 
+## Always return WP_Error on failure
+
+Signal failure by *returning* a `WP_Error` — never throw, never return a bare `false`. A thrown exception escapes the pipeline uncaught; a bare `false` gives the agent no code, message, or status. Catch exceptions from backing code at the callback boundary and convert them to a `WP_Error` with a vocabulary code and an HTTP status.
+
+## Every error teaches recovery
+
+A stable code drives the agent's retry class; the message drives its next concrete move. Every error message names the failed object AND the next recovery step — which sibling tool to call, which param to add, where to enable the thing (Anthropic; MCP feeds tool errors back to the model to self-correct). `permission_denied` with no follow-up is a dead end. For example: *"Status `approve` is not valid for comment 41. Use exactly `hold`, `approve`, or `spam`."*
+
+## Always set an explicit HTTP status
+
+Pair every code with an explicit HTTP `status` in the error data array, or the agent can't tell a 404 from a 403:
+
+| Status | Meaning |
+|---|---|
+| 400 | invalid input |
+| 403 | forbidden (capability) |
+| 404 | not found |
+| 409 | conflict / locked |
+| 413 | payload too large |
+| 422 | present but semantically broken |
+| 429 | rate-limited (add `retry_after`) |
+| 500 | internal error |
+| 501 | not implemented |
+| 503 | filesystem / backend unavailable |
+
+```php
+return new \WP_Error( '<plugin>_invalid_status', $message, [ 'status' => 400 ] );
+```
+
+### Core REST routes too — forward code AND status verbatim
+
+When the backing is a WordPress-core REST route, forward its own code and HTTP status unchanged — `rest_post_invalid_id` (404), `rest_cannot_edit` (403) — rather than collapsing them into a generic `<plugin>_invalid_<field>`. That specific code+status is what lets the agent tell "that id doesn't exist" from "you can't edit it". The `is_wp_error` short-circuit in `delegate-helper-pattern.md` preserves this; don't re-wrap on the way out. (This is the WP-core counterpart of letting third-party codes bubble, above.)
+
+## Detect silent core rejections — don't report a lie
+
+Some core writes fail quietly: they reject the value, keep the old one, and still return a success shape. `update_option()` reverts an invalid value silently — capture `get_settings_errors()` before and after, and return a `WP_Error( ..., 400 )` if a new one appeared. A no-op upgrade or re-run returns a stable `array( 'updated' => false )`, not a bogus 500. After any write, compare submitted vs stored and surface the difference rather than reporting a success the site didn't make.
+
+## Never echo a rejected secret or leaked body
+
+An error message is attacker-reachable output. Never reflect a rejected secret, password, off-allow-list option name, or remote-response body. Say what failed generically ("That option is not on the writable allow-list.", status 403), log the security detail server-side (`error_log`), and guard verbose diagnostic detail behind `WP_DEBUG`.
+
 ## Code naming rules
 
 1. **Lowercase, underscores only.** `<plugin>_missing_order_id`, not `<plugin>-missingOrderId` or `<Plugin>-MissingOrderId`.

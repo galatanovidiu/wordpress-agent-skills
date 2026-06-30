@@ -156,6 +156,16 @@ capability-gate mismatches between controllers, hardcoded route paths, dual
 controllers with different output shapes, two-phase endpoint semantics, and
 any judgment calls the auditor made.
 
+**Scope (blast radius).** WordPress has no core `scope` field on
+`wp_register_ability()`, so an ability's blast radius — does it act on ONE
+SITE, the WHOLE NETWORK, INSTALL-WIDE state, or a user's NETWORK-GLOBAL
+IDENTITY — is a design discipline the auditor records here, not a structured
+field. Mis-scoping a network operation as a per-site op is a tenant-escalation
+bug; flag it, and pair it with the network-capability requirement traced in
+`../../wp-abilities-verify/references/permission-roundtrip.md`. If the registry
+needs to enforce scope, a `meta` scope key plus a multisite decorator is the
+(implementation-choice) mechanism.
+
 ## Minimal valid example
 
 Copy-pasteable starting point for a new audit:

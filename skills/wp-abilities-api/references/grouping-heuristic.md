@@ -47,6 +47,10 @@ When enumerating the backing surface, specifically look for zero-argument aggreg
 
 Every ability's `label` + `description` should fit in an agent's tool-selection prompt. If you can't describe the ability in one sentence without "and", that's usually a sign it's two abilities.
 
+### 6. Consolidate only truly-sequential steps; always keep two splits
+
+Action-bundles are "Avoid" as the registration shape (table above). The one defensible consolidation is a set of steps that are *always run in sequence as a single coherent action* (e.g. a confirm-then-commit flow), optionally behind an `action` parameter (Anthropic, OpenAI); if the sub-operations are independently meaningful, they stay separate abilities. Two splits to keep regardless of how you group: a single-item `get` stays separate from a `list`/`search` (which returns an `{ items, total }` collection — see the output-shape note in `php-registration.md`), and a read stays separate from a write.
+
 ## Worked example A — feedback/responses: 3 abilities for the whole responses surface
 
 Consider a generic feedback or form-response plugin. Its admin screens expose: a list with 8+ filters, a detail view, bulk status changes (spam / trash / publish), read/unread toggles, and a count-by-status dashboard summary.

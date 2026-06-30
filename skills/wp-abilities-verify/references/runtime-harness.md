@@ -400,6 +400,50 @@ with a state diff: snapshot a representative table or option before call
 1, snapshot after call 2, diff. If state changed by more than the input
 writes would explain, the ability is non-idempotent.
 
+## Additional checks — writes, return shape, recovery, safety
+
+Checks 1–6 are the canonical smoke set. These extend them; run the ones that apply to the abilities under test. Match the call to the schema so you exercise the same path the agent will: a no-input ability (empty or absent `input_schema`) → `->execute()` with NO argument; an all-optional ability → `->execute( array() )`.
+
+### Check 3b — write side-effect read-back
+
+For a write ability, confirm the mutation landed: call the write, then re-read the same object through its sibling read ability and assert the field changed. A write that returns OK but whose change isn't visible on read-back is the silent-no-op class (a core `update_*` returning `false`).
+
+### Check 3c — missing object surfaces the specific code, not a generic denial
+
+When the coarse gate passes but the object doesn't exist, the result must be the wrapped route's specific code+status (`rest_post_invalid_id` 404), NOT a generic permission denial — an object-level check smuggled into `permission_callback` would mask the 404 as a 403 and dead-end the agent. Assert the specific code AND that it is NOT the generic permission code. (`permission-roundtrip.md` carries the static tell.)
+
+### Check 3 (Level 2 extension) — flat, closed projection, no raw-body leak
+
+Confirm the return is a flat curated projection, not the raw REST/core body: raw-body noise absent (`_links`, `_embedded`, GMT-duplicate dates, `guid`, avatar-URL maps, opaque meta blobs), collections wrapped as `{ items, total }`. A return carrying `_links` is the tell that the ability forwarded the controller body unprojected.
+
+### Check 4b — no-op write returns a normal result, not an error
+
+An idempotent setter built on a core `update_*` that returns `false` on a no-op must short-circuit and return a normal success (`updated: false`). Call the write twice with the same value; the second (no-op) call must not be a `WP_Error`.
+
+### Check 4 (extension) — invalid input fails before any mutation
+
+For a write ability, snapshot the target before the invalid-input call (Check 4) and confirm it is unchanged afterward — proving the schema gate ran before `execute()` touched state.
+
+### Check 5b — denied write leaves the object unchanged
+
+A `false` / `WP_Error` from the gate (Check 5) is necessary but not sufficient. Snapshot the target, attempt the write as a denied user (subscriber/anon), re-read as admin, and assert the snapshot is intact.
+
+### Check 7 — write fidelity and no secret/option/path echo
+
+(a) **Write fidelity:** a write that accepts rich content must not report submitted content that core silently stripped — seed content that sanitization will strip, execute, read back, and confirm the return reflects the SAVED (sanitized) value or flags the strip; returning raw submitted content as saved → FAIL. (b) **No secret echo:** for allow-list rejecters, confirm the error text/data does NOT contain the rejected name/value, and every `WP_Error` carries an explicit HTTP status. Echoing the rejected name/value, or omitting status → FAIL.
+
+### Check 8 — top-level return is a JSON object
+
+Exposed via MCP the return goes into `structuredContent` (must be an object); a top-level array is rejected (`-32602`). Confirm each ability returns an object (or `{ items, total }` for a collection), not a bare list. Empty-object case: a field/value that should be an empty object must be cast `(object) array()` so it encodes as `{}`, not `[]`.
+
+### Check 9 — composite (slash-bearing) IDs resolve, don't 404
+
+An ability wrapping a route for a slash-bearing id (`dir/file.php`, `theme//style`) 404s if the id is set as a request param. Seed a real slash-bearing id and assert the call resolves the right record, not a 404 / `rest_no_route`. The fix is route concatenation.
+
+### Check 10 — errors guide recovery
+
+Sample each failure path and confirm the `WP_Error`: is returned (never thrown, never bare `false`/`null` → FAIL); carries an explicit HTTP status; and names the failed object AND the next recovery step (a `permission_denied` with no recovery hint → WARN). Where a wrapped route returns a specific error, confirm the ability forwards its code+status verbatim.
+
 ## Output format
 
 The runtime harness writes a dedicated section in the run report:

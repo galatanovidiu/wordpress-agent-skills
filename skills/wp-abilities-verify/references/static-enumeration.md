@@ -95,6 +95,18 @@ Resolve the reference to its source location: file + start line + end
 line. The annotation-correctness, schema-lint, and permission checks
 all operate on that byte range.
 
+## Step 5 — flag expensive work at registration time
+
+Registration is lazy but all-at-once: when `wp_abilities_api_init` fires, every registered ability's args-building code runs, even for a request that uses none. While extracting each registration, flag any DB query (`$wpdb`, `get_posts`, `get_option`), remote call (`wp_remote_*`), filesystem scan (`get_plugins`, `glob`, `scandir`), or `wp-admin/includes` load executed in the constructor or while building `$args` → WARN. Schemas should be built from constants; real work belongs in the execute / permission callbacks. Record these in the report's limitations / notes.
+
+## Step 6 — record exposure flags
+
+For each ability, record `meta.show_in_rest` (REST exposure, defaults `false`) and `meta.mcp.public` (MCP-default-server discoverability, defaults `false`). Both are opt-in. Surface them so a reviewer can confirm each was set intentionally — an ability expected to be agent-reachable but with both flags unset is a likely oversight (note it; don't FAIL — internal-only is valid).
+
+## Step 7 — lifecycle note (rename / removal)
+
+When the enumeration runs against a plugin whose prior ability set is known (a diff against the last release), flag any ability name that disappeared or changed with no alias keeping the old name resolving and no `_deprecated_function()` / `_deprecated_hook()` trail. A registered ability name is a live contract that agents and saved consumer settings depend on. This is a cross-release check — a single-snapshot run can only note current names; record the inventory so a later run can diff it.
+
 ## Limits of static enumeration
 
 Cases where the inventory is incomplete or ambiguous:

@@ -133,6 +133,34 @@ Real WordPress REST controllers return either:
 
 Both happen. The helper unwraps `WP_REST_Response` via `get_data()` and passes raw arrays through. The `is_array(...) ? ... : []` coalesce defends against a non-array return type that the ability's `output_schema` would have rejected downstream anyway — returning `[]` fails safely rather than leaking a surprising type.
 
+## Building the route — composite IDs and write bodies
+
+The helper above copies the ability's whole `$input` onto the request with `set_param()`. Two cases need more care.
+
+### Slash-bearing identifiers — concatenate into the route, don't set_param
+
+When an id can contain a slash — a plugin file `dir/file.php`, a theme `parent//child`, any composite handle — do NOT pass it through `set_param()` / `set_query_params()`, and do NOT `rawurlencode()` it into the path: encoding turns the slash into `%2F`, the router never matches, and the request 404s. Concatenate the raw id into the route string, and forward only the writable body fields as params:
+
+```php
+$request = new \WP_REST_Request( 'GET', '/wp/v2/plugins/' . $plugin_file ); // dir/file.php stays literal
+```
+
+(For an id that cannot contain a slash, `rawurlencode()` into the path is fine — see the `thing_id` example in `input-schema-gotchas.md`.)
+
+### Validate the identifier's shape before concatenating
+
+A concatenated id becomes part of the route string, so validate its shape first — mirror the backing controller's charset so traversal segments (`..`) and stray characters are rejected before the route is built, without rejecting any id the controller itself would accept:
+
+```php
+if ( ! preg_match( '#^[A-Za-z0-9./_-]+$#', $id ) || false !== strpos( $id, '..' ) ) {
+    return new \WP_Error( '<plugin>_invalid_id', __( 'Invalid identifier.', '<text-domain>' ), [ 'status' => 400 ] );
+}
+```
+
+### Forwarding write body fields — array_key_exists, not isset
+
+For a write, forward only the controller's writable body fields rather than copying all input. Test presence with `array_key_exists`, not `isset`: `isset( $input[ $key ] )` is false for a key whose value is `null`, so a caller deliberately clearing a field (sending `null`) is silently dropped. `array_key_exists` forwards a present-but-null value and still skips a genuinely absent one.
+
 ## When NOT to use the helper
 
 Three categories of abilities bypass the helper and call the backing directly:

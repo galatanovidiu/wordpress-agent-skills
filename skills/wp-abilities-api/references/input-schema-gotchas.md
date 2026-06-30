@@ -263,3 +263,39 @@ public static function execute_get_thing_details( $input = null ) {
 ```
 
 Each of the three lines the callback adds on top of the "just delegate" pattern has a paid-for bug behind it. Keep them.
+
+## Designing the input schema
+
+The gotchas above are runtime surprises; these are the design rules that keep a schema tight enough that bad input is rejected at the gate, not inside `execute()`.
+
+### Validation is a gate that runs before the permission callback
+
+On the indirect path, `validate_input()` runs BEFORE `check_permissions()`. If the input fails `input_schema`, WordPress returns a `WP_Error` and the permission callback never runs. Encode the real constraints in the schema (`enum`, `minimum`/`maximum`, `pattern`, `required`) so this gate does the rejecting — but keep authorization out of the schema, since a schema rejection is reported as invalid input, not as denied permission.
+
+### Make invalid states unrepresentable
+
+Shape the schema so a malformed combination can't be expressed: prefer one `status` enum over two booleans. `toggle( on, off )` — where both can be true or both false — is the anti-pattern (OpenAI).
+
+### Constrain tightly — the schema is the pre-execute gate
+
+A loose schema lets a malformed-but-valid value reach `execute()`. Encode every real constraint: `enum`, `minimum`/`maximum`, `minLength`, `pattern`, `format`, and a `default` where one applies.
+
+### No-input abilities: an empty schema, never empty `properties`
+
+For a no-input ability use an empty input schema — a bare `array()` or omit `input_schema` (equivalent at the API level). Never write `'properties' => array()` / `'required' => array()`: an empty PHP array serializes to `[]`, and clients reject `[]` where a schema object (`{}`) is expected. Never cast `input_schema` itself with `(object)` — the `(object) array()` cast belongs on the top-level *default value* (Gotcha 4), not the schema array.
+
+### Requiring at least one of several optional fields
+
+When every field is optional but the call is meaningless with none, use `'minProperties' => 1` (any field) or `'anyOf' => [ [ 'required' => [ 'a' ] ], [ 'required' => [ 'b' ] ] ]` (a specific set). Both are enforced by `rest_validate_value_from_schema` on the indirect path. Per-field defaults do NOT satisfy this — they aren't injected (Gotcha 1).
+
+### Don't expose arguments the context already fixes
+
+If a prior step or the registration context fixes the target (a known site, a known resource id), bind that value inside the execute wrapper rather than exposing it as a schema property (OpenAI).
+
+### Keep the argument count low; add examples for nested input
+
+Keep a tool well under ~20 arguments (OpenAI's in-distribution envelope). Where nested input is hard to read from the schema alone, provide input examples alongside it (Anthropic).
+
+### The API validates but never sanitizes
+
+`execute()` runs `rest_validate_value_from_schema` (type/enum/range), then hands input to the callback EXACTLY as the caller sent it. The per-property `sanitize_callback` / `validate_callback` from `register_rest_route` are an args feature of THAT function — not JSON Schema — and never fire on the direct ability path. A hand-written callback (one that does not dispatch to a self-sanitizing REST route) must sanitize inside `execute()` with the context-appropriate helper: `sanitize_text_field`, `sanitize_textarea_field`, `sanitize_email`, `esc_url_raw`, `wp_kses_post`, `sanitize_key`, `sanitize_file_name`, `absint`, `rest_sanitize_boolean`.

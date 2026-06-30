@@ -57,6 +57,10 @@ For shared helper patterns when multiple execute callbacks delegate to existing 
 
 For standardized `WP_Error` codes that let agents reason about retry vs. escalation, see `references/error-code-vocabulary.md`.
 
+For how to name an ability and write its description as agent-facing tool-use instructions — the single biggest factor in correct tool selection — see `references/naming-and-description.md`.
+
+For the safety model (treat all tool I/O as untrusted, the lethal trifecta, and the dangerous-tier guard pipeline), see `references/security.md`.
+
 Implement the ability in PHP registration with:
 
 - stable `id` (namespaced),
@@ -73,10 +77,16 @@ Use the documented init hooks for Abilities API registration so they load at the
 - Verify the REST endpoints exist and return expected results (see `references/rest-api.md`).
 - If the client still can’t see the ability, confirm `meta.show_in_rest` is enabled and you’re querying the right endpoint.
 
+When exposing a large catalog to agents, read `references/token-efficiency-and-scale.md` — reach abilities through the MCP meta-tools (`meta.mcp.public`), not one flat tool per ability.
+
 ### 6) Consume from JS (if needed)
 
 - Prefer `@wordpress/abilities` APIs for client-side access and checks.
 - Ensure build tooling includes the dependency and the project’s build pipeline bundles it.
+
+### 7) Plan the lifecycle
+
+An ability ID is a live contract. To rename or retire one — e.g. when core or another plugin ships an official replacement for an ability you defined as a stopgap — read `references/lifecycle.md`: alias on rename, deprecate before removal, and route the agent to the named successor in the description and error path.
 
 ## Verification
 
@@ -97,7 +107,7 @@ Use the documented init hooks for Abilities API registration so they load at the
   - JS dependency not bundled,
   - caching (object/page caches) masking changes.
 - Execute callback returns unexpected errors or silently ignores input:
-  - `input_schema` defaults aren't being applied, pagination key drift between the ability and the backing, or `empty()`-based ID validation — see `references/input-schema-gotchas.md`.
+  - `input_schema` defaults aren't being applied, pagination key drift between the ability and the backing, `empty()`-based ID validation, a no-input ability that fatals (callback arg not defaulted to `null`), a schema written as empty `properties` (which serializes to `[]`), or the validation-gate-runs-before-permission order — see `references/input-schema-gotchas.md`.
 
 ## Escalation
 

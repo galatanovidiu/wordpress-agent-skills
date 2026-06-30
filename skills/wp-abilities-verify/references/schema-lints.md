@@ -1,14 +1,15 @@
 # Schema Lints
 
-Static lints against an ability's `input_schema`. Schema hygiene is
-about *agent legibility*: orchestrating agents read the schema to
-figure out how to call the ability. A schema that's hard to parse,
-ambiguous, or misleading wastes turns even when the ability itself
-works.
+Static lints against an ability's `input_schema`, `output_schema`, and
+its name / label / description. Schema and prose hygiene is about *agent
+legibility*: orchestrating agents read these to figure out whether and how
+to call the ability. A schema that's hard to parse, ambiguous, or misleading
+wastes turns even when the ability itself works.
 
-These lints are six small principles. Apply them by reading the
-schema, not by mechanically grepping — most plugins use enough
-formatting variety that grep recipes drift.
+These lints group into input-schema (Lints 1–6 plus the input-schema
+extensions below), output-schema, and naming/prose. Apply them by reading the
+schema and the registration, not by mechanically grepping — most plugins use
+enough formatting variety that grep recipes drift.
 
 ## Lint 1 — `additionalProperties: false` for object schemas
 
@@ -81,6 +82,72 @@ bootstrap call an implementer lands first; it must work with
 
 (No audit provided → this lint is skipped — no reference ability is
 declared.)
+
+## Input-schema lints (beyond Lints 1–6)
+
+### Lint — close every object level
+
+`additionalProperties: false` (Lint 1) applies to EVERY object level, not just the root: nested object properties and array-item (`items`) object schemas. Walk the schema recursively → WARN on any object level that omits it. Relatedly, `required` must list only genuinely-required keys; a key the callback treats as optional appearing in `required` → WARN.
+
+### Lint — every property typed and described; enum anti-near-miss
+
+Every property (not just required ones) declares a `type` and a plain-language `description` that resolves meaning and units rather than echoing the key → WARN on an untyped or name-echoing description. Enum fields quote the accepted values and add anti-near-miss copy ("exactly `approve`, not `approved` or `publish`") → WARN on an enum whose description doesn't disambiguate confusable values.
+
+### Lint — every ID input names its producing sibling and its form
+
+Each identifier property's description names the exact sibling ability that produces it ("find it with `<plugin>/list-comments`") and states its form (numeric id vs slug vs file path vs URL) → WARN on a missing producer reference or an ambiguous form.
+
+### Lint — no-input schema uses an empty schema, not empty properties
+
+A no-input ability uses a bare `array()` or omits `input_schema`. `'properties' => array()` / `'required' => array()` serialize to `[]` and clients reject them → WARN. Never cast the whole `input_schema` with `(object)`.
+
+### Lint — argument count and sanitization seam
+
+An `input_schema` with ~20+ properties → WARN (past the in-distribution envelope). And because the API validates but never sanitizes — `sanitize_callback` / `validate_callback` are a `register_rest_route` feature that does NOT fire on the direct ability path — a hand-written callback that passes validated-but-unsanitized input straight into a write → WARN.
+
+## Output-schema lints
+
+Agents read the output schema too, and the output is where the "registers but won't run" serialization traps live.
+
+### Lint — output_schema is declared
+
+Every ability should declare `output_schema`. The WP API docs mark it required; the runtime is lenient (registers without it, leaving the return unvalidated). Missing `output_schema` → WARN — it still registers and runs, so this is not a FAIL. Declare one even for a single-field return.
+
+### Lint — top-level return is an object
+
+Exposed via MCP, the return is dropped into `structuredContent`, which must be an object; a top-level array is rejected (`-32602 "expected record, received array"`). Output-schema root `type: object` → OK; root `type: array` → FAIL — wrap the collection in a named field (`array( 'items' => $rows, 'total' => $n )`).
+
+### Lint — empty object return value casts to {}
+
+An object-typed field or result whose value is empty must be cast `(object) array()` (or `new stdClass()`); a bare PHP `array()` encodes to `[]` and fails the `type: object` check.
+
+### Lint — output field shape
+
+A nullable field declares a `['string','null']`-style union, not a bare scalar → WARN. Prefer natural-language identifiers (name, slug, title) over opaque IDs where one exists (advisory WARN), ISO datetimes over UNIX timestamps, and flatten deep nesting.
+
+## Naming and prose lints
+
+### Lint — ability name format
+
+The name is `namespace/verb-noun`: only `a-z`, `0-9`, `-`, and exactly one `/`, with the plugin slug as the namespace → WARN on a disallowed char, zero or multiple slashes, or a wrong namespace. A bare-noun name (`<plugin>/comment` vs `<plugin>/get-comment`) → WARN.
+
+### Lint — parameter names are unambiguous
+
+A bare `id` (or `comment`, `plugin`) → WARN; the legible form names the resource and form (`comment_id`, `plugin_slug`).
+
+### Lint — label hygiene
+
+`label` should be Title Case Verb+Noun, 2–4 words, `__()`-wrapped, no trailing punctuation, no risk word ("Delete", "Permanently") → WARN if not `__()`-wrapped, longer than ~4 words, or carrying a risk word. Keep it distinct from the description.
+
+### Lint — description is instructional, not terse
+
+The description is the single biggest factor in correct tool selection. A one-line description on a non-trivial ability → WARN. The standard is 3–4+ sentences covering what it does, when to use it, when NOT to, what it returns (front-loaded), and any limitation.
+
+### Lint — category is declared and resolves
+
+Every ability sets `category` to a slug registered first on `wp_abilities_api_categories_init`. A missing category, or a slug with no matching `wp_register_ability_category()` call → FAIL.
+
+> Together with the write-classification check in `annotation-correctness.md` and the write permission-gate FAIL in `permission-roundtrip.md`, these lints form a standing structural guard across the whole ability set. Treat it as fixed: if a lint must be loosened to make a new ability pass, that's a changed rule, not a fixed test — escalate, don't quietly edit the guard.
 
 ## Cross-reference: gotchas 1-3 (callback hardening) and gotcha 4 (structural default)
 
