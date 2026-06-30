@@ -45,6 +45,19 @@ Read each ability's `permission_callback` body and classify:
 Record per ability: `(shape, resolved_cap)`. Any Shape B-bad or
 Shape E → static FAIL. Shapes C and F → WARN. Shapes A, B, D → OK.
 
+## Capability-strength checks (beyond callback shape)
+
+The shape tells you *whether* there's a gate; these check whether it's the *right* gate.
+
+- **Prefer the coarse primitive capability.** The gate should call the coarse primitive cap for the operation (`install_plugins`, `edit_posts`, `manage_options`), not the object/meta form (`edit_post`, `read_post`) that needs a specific object id. A `permission_callback` that passes an object id to `current_user_can()` (`current_user_can( 'edit_post', $id )`) → WARN: move the coarse cap here and let the wrapped route surface `rest_post_invalid_id` (404) vs `rest_cannot_edit` (403). (Runtime Check 3c proves the specific code surfaces; this is the static tell.)
+- **Defense in depth for no-cap core functions.** When the wrapped core function performs no capability check of its own (`wp_cache_flush()`, `wp_schedule_event()`, low-level utilities), the `permission_callback` is the only guard — confirm the callback also repeats `current_user_can()` at the top of `execute()`, before any branch. A callback wrapping a no-cap core function with no re-check → WARN.
+- **Match cap strength to data sensitivity, even for reads.** A gate an admin holds and a subscriber doesn't can still be too weak for what the ability returns. A read that surfaces records bearing secrets (API keys, tokens, private settings) should gate on `manage_options` or stronger, not a low read cap editors/authors hold.
+- **Network-scoped state needs a network capability.** On multisite, an ability acting on network or site-shared state must gate on a network capability, not per-site `manage_options` — a subsite admin holds `manage_options` on their own site and would escalate across tenants. Use the narrow network cap core uses for the surface: `manage_sites`/`create_sites` (sites), `manage_network_users` (users), `manage_network_themes`/`manage_network_plugins`, `manage_network_options` (network settings only), or `manage_network` (broad). A network-scoped ability gated on `manage_options` → FAIL on multisite.
+- **Never weaker than core.** The registered cap must be at least as strong as the cap the wrapped core function/route enforces (an install wrapper needs `install_plugins`, not `edit_posts`). A cap weaker than the backing's own gate → FAIL.
+- **Least privilege.** Grant each ability only the capability it needs (Anthropic, MCP, OWASP): a read reads; a write touches only its one resource. Over-broad gates are a least-privilege concern even when the roundtrip passes.
+- **No confused deputy.** Re-derive authorization on every request from the current caller — never cached upstream consent, a token issued for another purpose, or the server's own elevated privilege (MCP). Flag any permission path gating on a stored flag, a once-checked session value, or a service account's standing privilege instead of the live `current_user_can()` check.
+- **Shape C / E on a write → FAIL, not WARN.** `__return_true` (Shape C) and literal `return true` (Shape E) are acceptable only for a deliberately public *read*. On a write ability (callback mutates state — cross-reference the write detection in `annotation-correctness.md`), they are a hard FAIL; require a real minimum-capability gate.
+
 ## Runtime check
 
 Exercise the gate against three user contexts using
