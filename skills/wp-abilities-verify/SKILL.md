@@ -95,6 +95,12 @@ wp-cli and cross-check against the static inventory. Source-only →
 FAIL (registration not firing). Runtime-only → WARN (dynamic
 registration path).
 
+Beyond the canonical Checks 1–6, `references/runtime-harness.md` also
+covers write side-effect read-back, missing-object specific-code (not a
+generic denial), no-op writes, denied-write-leaves-object-unchanged,
+top-level-object return shape, composite slash-bearing-id resolution,
+errors-guide-recovery, and the no-secret-echo / explicit-HTTP-status check.
+
 ### 4. Annotation correctness (the adversarial core)
 
 Read `references/annotation-correctness.md`. Read each callback body
@@ -130,11 +136,14 @@ gate.
 
 ### 6. Schema lints
 
-Read `references/schema-lints.md`. Six small principles applied to
-each ability's `input_schema`: object schemas declare
-`additionalProperties`; required fields have descriptions; enums
-non-empty; no `$ref`; defaults are statically constant (including
-`(object) array()`); reference abilities have no required inputs.
+Read `references/schema-lints.md`. Applied to each ability's
+`input_schema` (object schemas declare `additionalProperties`; required
+fields have descriptions; enums non-empty; no `$ref`; defaults are
+statically constant including `(object) array()`; reference abilities have
+no required inputs), and — added with the GENERAL-RULES merge — to the
+`output_schema` (declared; top-level object; collections wrapped
+`{ items, total }`; empty-object cast) and to ability name / label /
+description hygiene.
 
 Cross-reference `../wp-abilities-api/references/input-schema-gotchas.md`
 for the four runtime gotchas (defaults not injected on the
@@ -146,6 +155,15 @@ direct vs indirect invocation strictness).
 Cross-reference `../wp-abilities-api/references/error-code-vocabulary.md`.
 Inspect each callback's `WP_Error` returns; non-vocabulary codes →
 WARN.
+
+### 8. High-stakes guards
+
+For abilities that install/update/delete plugins or themes, write
+arbitrary options, run bulk operations, or export/erase data, read
+`references/high-stakes-guards.md` and confirm the structural guards run
+before any mutation: source allow-list, option allow-list, concurrency
+lock, bounded work, and the confirmation flow (`!empty()` on the confirm
+flag is a FAIL).
 
 ## Verification
 
@@ -212,3 +230,8 @@ annotation-clean, schema-clean, runtime-passing ability set can still
 be unshippable if its `tools/list` form burns through an agent's
 context budget. That axis is tracked separately. Do not aggregate
 manual or external measurement into this skill's PASS / FAIL verdict.
+
+Outcome-based agent evaluation — does a real agent get the job done,
+scored against actual site state — is likewise a separate, complementary
+axis. See `references/agent-evals.md`. It does not feed this skill's
+structural PASS / FAIL verdict.
