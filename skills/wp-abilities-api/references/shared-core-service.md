@@ -72,6 +72,16 @@ This way side effects stay scoped to the surface that triggers them, and the abi
 
 If the existing REST endpoint is a pure data-fetch with no side effects, the delegation pattern is a fine shortcut.
 
+## Two wrapping gotchas
+
+### Load admin-only code from non-admin contexts
+
+An ability runs in REST, CLI, cron, and MCP contexts where `wp-admin/includes/*.php` is NOT loaded. Calling an admin-only function there — `get_plugins()`, `WP_Filesystem()`, `add_settings_error()`, `request_filesystem_credentials()`, the `*_Upgrader` classes — fatals; the ability registers fine and dies the first time it executes. `require_once` the file the function lives in, inside `execute()` (or the shared service), before the call: `require_once ABSPATH . 'wp-admin/includes/plugin.php'` for `get_plugins()`, `.../file.php` for `WP_Filesystem()`. `require_once` is idempotent, so it is safe even when already inside wp-admin.
+
+### Keep the ability's permission gate coarse — let the route surface 404/403
+
+When you delegate to a REST route, keep the ability's own `permission_callback` on the coarse, object-independent capability (`edit_posts`), not the object-level form (`edit_post` with an id), and let the dispatched route make the object-level decision. Many clients collapse a non-`true` `permission_callback` return into one generic denial, so doing the object check there masks a missing-or-forbidden object as "permission denied" — leaving the agent unable to tell a 404 from a 403. Let the route surface the specific `rest_post_invalid_id` (404) vs `rest_cannot_edit` (403).
+
 ## MCP exposure rule
 
 Do not expose REST AND ability for the same operation to the same MCP client. Pick one.
